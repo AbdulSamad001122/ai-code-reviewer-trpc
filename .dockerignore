@@ -1,0 +1,18 @@
+node_modules
+**/node_modules
+**/dist
+**/.next
+**/.turbo
+.git
+.gitignore
+*.log
+.env
+.env.*
+README.md
+Dockerfile
+.dockerignore
+
+# web app is not part of this image, but its package.json is needed
+# so pnpm can resolve the workspace graph.
+apps/web/*
+!apps/web/package.json

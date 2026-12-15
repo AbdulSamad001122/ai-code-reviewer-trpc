@@ -8,6 +8,12 @@ import { appRouter, createContext } from "@ai-code-reviewer-trpc/trpc";
 
 const app = express();
 
+// Behind the nginx gateway every request arrives from the proxy's IP and the
+// real client address is in X-Forwarded-For. Without this, express-rate-limit
+// refuses to trust the header (ERR_ERL_UNEXPECTED_X_FORWARDED_FOR) and every
+// caller shares one bucket.
+app.set("trust proxy", 1);
+
 const devOriginsStr = process.env.ALLOWED_DEV_ORIGINS || "";
 const devOrigins = devOriginsStr.split(",").map(o => o.trim().replace(/\/$/, "")).filter(Boolean);
 

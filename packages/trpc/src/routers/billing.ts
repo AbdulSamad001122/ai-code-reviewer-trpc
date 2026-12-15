@@ -2,6 +2,23 @@ import { router, protectedProcedure } from "../trpc.js";
 import { z } from "zod";
 import { prisma } from "@ai-code-reviewer-trpc/database";
 
+/**
+ * Plan limits.
+ *   free      : 1 workspace, 1 project, 1 feature per project, 2 PR reviews
+ *   starter   : 1 workspace, 3 projects, 3 features per project, 12 PR reviews
+ *   unlimited : no limits
+ */
+const LIMITS = {
+  free: { workspaces: 1, projects: 1, features: 1, prReviews: 2 },
+  starter: { workspaces: 1, projects: 3, features: 3, prReviews: 12 },
+  unlimited: {
+    workspaces: Infinity,
+    projects: Infinity,
+    features: Infinity,
+    prReviews: Infinity,
+  },
+} as const;
+
 export const billingRouter = router({
   getBillingState: protectedProcedure.query(async ({ ctx }) => {
     // Refresh user from DB to get the latest billing fields
@@ -49,17 +66,6 @@ export const billingRouter = router({
     const isPaid = user.subscriptionStatus === "active" || user.subscriptionStatus === "trialing";
     const effectivePlan = isPaid ? user.subscriptionPlan : "free";
 
-    // Set usage counters and limits
-    // Free: 1 workspace, 1 project, 1 feature per project, 2 PR reviews total
-    // Starter: 1 workspace, 3 projects, 3 features per project, 12 PR reviews total
-    // Unlimited: Unlimited
-    const limits = {
-      workspaces: effectivePlan === "unlimited" ? Infinity : 1,
-      projects: effectivePlan === "unlimited" ? Infinity : (effectivePlan === "starter" ? 3 : 1),
-      features: effectivePlan === "unlimited" ? Infinity : (effectivePlan === "starter" ? 3 : 1),
-      prReviews: effectivePlan === "unlimited" ? Infinity : (effectivePlan === "starter" ? 12 : 2),
-    };
-
     return {
       userId: ctx.user.id,
       plan: effectivePlan,
@@ -71,81 +77,48 @@ export const billingRouter = router({
         features: featureCount,
         prReviews: user.prReviewCount,
       },
-      limits,
+      limits: LIMITS[effectivePlan as keyof typeof LIMITS] ?? LIMITS.free,
     };
   }),
 
-  createCheckout: protectedProcedure
-    .input(z.object({ variant: z.enum(["starter", "unlimited"]) }))
+  /**
+   * Demo plan change — no payment provider involved.
+   *
+   * The UI asks for confirmation, then this writes the new plan straight to the
+   * user row. Upgrading to a paid plan resets the PR review counter (matching
+   * how a real subscription start behaved) and sets a 30-day renewal date.
+   * Downgrading to free clears the renewal date.
+   */
+  changePlan: protectedProcedure
+    .input(z.object({ plan: z.enum(["free", "starter", "unlimited"]) }))
     .mutation(async ({ ctx, input }) => {
-      const storeId = process.env.LEMON_SQUEEZY_STORE_ID;
-      const apiKey = process.env.LEMON_SQUEEZY_API_KEY;
-      
-      const variantId =
-        input.variant === "starter"
-          ? process.env.LEMON_SQUEEZY_VARIANT_STARTER
-          : process.env.LEMON_SQUEEZY_VARIANT_UNLIMITED;
+      const isPaid = input.plan !== "free";
 
-      if (!storeId || !variantId || !apiKey) {
-        throw new Error("Lemon Squeezy is not fully configured (missing API Key, Store ID, or Variant ID)");
-      }
+      const user = await prisma.user.update({
+        where: { id: ctx.user.id },
+        data: {
+          subscriptionPlan: input.plan,
+          subscriptionStatus: isPaid ? "active" : "inactive",
+          renewsAt: isPaid ? new Date(Date.now() + 30 * 24 * 60 * 60 * 1000) : null,
+          // A fresh paid period starts with a clean review allowance. Spread
+          // conditionally because the schema uses exactOptionalPropertyTypes,
+          // which rejects an explicit `undefined`.
+          ...(isPaid ? { prReviewCount: 0 } : {}),
+        },
+        select: {
+          subscriptionPlan: true,
+          subscriptionStatus: true,
+          renewsAt: true,
+          prReviewCount: true,
+        },
+      });
 
-      // Base URL from environment or request headers (default to better-auth url)
-      const baseUrl = process.env.BETTER_AUTH_URL || "http://localhost:3000";
-      const redirectUrl = `${baseUrl.replace(/\/$/, "")}/dashboard/settings`;
-
-      try {
-        const response = await fetch("https://api.lemonsqueezy.com/v1/checkouts", {
-          method: "POST",
-          headers: {
-            "Accept": "application/vnd.api+json",
-            "Content-Type": "application/vnd.api+json",
-            "Authorization": `Bearer ${apiKey}`,
-          },
-          body: JSON.stringify({
-            data: {
-              type: "checkouts",
-              attributes: {
-                checkout_data: {
-                  email: ctx.user.email,
-                  custom: {
-                    userId: ctx.user.id,
-                  },
-                },
-                product_options: {
-                  redirect_url: redirectUrl,
-                },
-              },
-              relationships: {
-                store: {
-                  data: {
-                    type: "stores",
-                    id: storeId,
-                  },
-                },
-                variant: {
-                  data: {
-                    type: "variants",
-                    id: variantId,
-                  },
-                },
-              },
-            },
-          }),
-        });
-
-        if (!response.ok) {
-          const errText = await response.text();
-          throw new Error(`Failed checkout creation: ${response.statusText} - ${errText}`);
-        }
-
-        const resBody = await response.json();
-        const checkoutUrl = resBody.data.attributes.url;
-
-        return { url: checkoutUrl };
-      } catch (err: any) {
-        console.error("Error creating Lemon Squeezy checkout:", err);
-        throw new Error(err.message || "Failed to create checkout redirect link");
-      }
+      return {
+        success: true,
+        plan: user.subscriptionPlan,
+        status: user.subscriptionStatus,
+        renewsAt: user.renewsAt,
+        limits: LIMITS[input.plan],
+      };
     }),
 });

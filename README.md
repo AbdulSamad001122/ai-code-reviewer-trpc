@@ -79,7 +79,7 @@ ai-code-reviewer-trpc/          ← Turborepo monorepo root
 │   │   │   │   └── dashboard/  ← Main user workspace
 │   │   │   ├── api/
 │   │   │   │   ├── auth/       ← Better Auth handler
-│   │   │   │   ├── billing/    ← LemonSqueezy webhook
+│   │   │   │   ├── billing/    ← plan tiers + demo upgrade
 │   │   │   │   ├── github/     ← GitHub App webhook + OAuth callback
 │   │   │   │   ├── inngest/    ← Inngest function handler
 │   │   │   │   └── trpc/       ← tRPC HTTP handler
@@ -208,8 +208,9 @@ INNGEST_EVENT_KEY=evt_...
 INNGEST_SIGNING_KEY=signkey-...
 INNGEST_DEV=true                  # remove in production
 
-# ─── Billing (LemonSqueezy) ──────────────────────────────────
-# (Optional — only needed for paid plan features)
+# ─── Billing ─────────────────────────────────────────────────
+# None required. Plans are switched from the Settings page and applied
+# directly to the user row (demo mode — no payment provider, no charges).
 
 # ─── Admin ───────────────────────────────────────────────────
 ADMIN_EMAIL=your@email.com        # email that gets access to /admin

@@ -20,8 +20,8 @@ export async function GET() {
       { name: "Projects", description: "Project creation, repository sync, and integrations" },
       { name: "Features", description: "AI PM chat discovery, specifications (PRDs), and feature release center" },
       { name: "Tasks", description: "Kanban board task tracking and development phase approvals" },
-      { name: "Billing", description: "Lemon Squeezy checkout and subscription management" },
-      { name: "Webhooks", description: "GitHub and Lemon Squeezy webhook integration routes" },
+      { name: "Billing", description: "Plan tiers, limits and the demo upgrade flow" },
+      { name: "Webhooks", description: "GitHub App webhook integration routes" },
     ],
     paths: {
       "/trpc/health": {
@@ -618,17 +618,18 @@ export async function GET() {
         get: {
           tags: ["Billing"],
           summary: "Get Billing Status",
-          description: "Fetch the authenticated user's Lemon Squeezy subscription state and PR review counts.",
+          description: "Fetch the authenticated user's plan state, usage counters and plan limits.",
           responses: {
             200: { description: "Subscription status details." },
           },
         },
       },
-      "/trpc/billing.createCheckout": {
+      "/trpc/billing.changePlan": {
         post: {
           tags: ["Billing"],
-          summary: "Create Lemon Squeezy Checkout",
-          description: "Generate a billing portal checkout session URL.",
+          summary: "Change Plan (demo)",
+          description:
+            "Switch the authenticated user's plan. Demo mode: no payment provider is called and no card is charged.",
           requestBody: {
             required: true,
             content: {
@@ -636,15 +637,18 @@ export async function GET() {
                 schema: {
                   type: "object",
                   properties: {
-                    variantId: { type: "string" },
+                    plan: {
+                      type: "string",
+                      enum: ["free", "starter", "unlimited"],
+                    },
                   },
-                  required: ["variantId"],
+                  required: ["plan"],
                 },
               },
             },
           },
           responses: {
-            200: { description: "Checkout session created." },
+            200: { description: "Plan updated." },
           },
         },
       },
@@ -655,16 +659,6 @@ export async function GET() {
           description: "Endpoint to receive pushed commits and PR synchronization webhooks.",
           responses: {
             200: { description: "Webhook received." },
-          },
-        },
-      },
-      "/api/billing/webhook": {
-        post: {
-          tags: ["Webhooks"],
-          summary: "Lemon Squeezy Billing Webhook",
-          description: "Listens for Lemon Squeezy checkout completions, variant switches, and cancel events.",
-          responses: {
-            200: { description: "Webhook consumed successfully." },
           },
         },
       },

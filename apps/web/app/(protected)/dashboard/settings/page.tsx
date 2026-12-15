@@ -21,25 +21,51 @@ import {
   Sparkle,
   ArrowUpRight,
 } from "@phosphor-icons/react";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+
+type Plan = "free" | "starter" | "unlimited";
+
+const PLAN_COPY: Record<Plan, { label: string; blurb: string }> = {
+  free: { label: "Free", blurb: "the Free plan" },
+  starter: { label: "Starter", blurb: "the Starter plan at $3/month" },
+  unlimited: { label: "Unlimited", blurb: "the Unlimited plan at $9/month" },
+};
 
 export default function SettingsPage() {
   const { data: billing, isLoading, refetch } = trpc.billing.getBillingState.useQuery();
-  const checkoutMutation = trpc.billing.createCheckout.useMutation({
+
+  // Which plan the confirmation dialog is asking about (null = closed).
+  const [pendingPlan, setPendingPlan] = useState<Plan | null>(null);
+
+  const changePlanMutation = trpc.billing.changePlan.useMutation({
     onSuccess: (data) => {
-      if (data.url) {
-        window.location.href = data.url;
+      setPendingPlan(null);
+      void refetch();
+      if (data.plan === "free") {
+        toast.success("You're now on the Free plan.");
       } else {
-        toast.error("Failed to generate checkout link.");
+        toast.success(
+          `Upgraded to ${PLAN_COPY[data.plan as Plan].label} — all limits removed.`
+        );
       }
     },
     onError: (err) => {
-      toast.error(err.message || "Failed to initiate checkout.");
+      toast.error(err.message || "Could not change your plan.");
     },
   });
 
-  const handleUpgrade = (variant: "starter" | "unlimited") => {
-    toast.loading(`Redirecting to Lemon Squeezy checkout...`);
-    checkoutMutation.mutate({ variant });
+  const confirmUpgrade = () => {
+    if (!pendingPlan) return;
+    changePlanMutation.mutate({ plan: pendingPlan });
   };
 
   if (isLoading) {
@@ -103,9 +129,17 @@ export default function SettingsPage() {
             </ul>
           </CardContent>
           <CardFooter>
-            <Button disabled variant="outline" className="w-full">
-              {plan === "free" ? "Active" : "Downgrade"}
-            </Button>
+            {plan === "free" ? (
+              <Button disabled variant="outline" className="w-full">Active</Button>
+            ) : (
+              <Button
+                onClick={() => setPendingPlan("free")}
+                variant="outline"
+                className="w-full group"
+              >
+                Downgrade to Free
+              </Button>
+            )}
           </CardFooter>
         </Card>
 
@@ -141,9 +175,12 @@ export default function SettingsPage() {
               <Button disabled variant="outline" className="w-full">Active</Button>
             ) : (
               <Button
-                onClick={() => handleUpgrade("starter")}
+                onClick={() => setPendingPlan("starter")}
                 className="w-full group"
-                loading={checkoutMutation.isPending && checkoutMutation.variables?.variant === "starter"}
+                loading={
+                  changePlanMutation.isPending &&
+                  changePlanMutation.variables?.plan === "starter"
+                }
               >
                 Upgrade to Starter <ArrowUpRight className="ml-1 size-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </Button>
@@ -185,9 +222,12 @@ export default function SettingsPage() {
               <Button disabled variant="outline" className="w-full">Active</Button>
             ) : (
               <Button
-                onClick={() => handleUpgrade("unlimited")}
+                onClick={() => setPendingPlan("unlimited")}
                 className="w-full bg-amber-600 hover:bg-amber-700 text-white font-semibold group"
-                loading={checkoutMutation.isPending && checkoutMutation.variables?.variant === "unlimited"}
+                loading={
+                  changePlanMutation.isPending &&
+                  changePlanMutation.variables?.plan === "unlimited"
+                }
               >
                 Upgrade to Unlimited <ArrowUpRight className="ml-1 size-4 transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5" />
               </Button>
@@ -279,6 +319,60 @@ export default function SettingsPage() {
         </CardContent>
       </Card>
 
+      {/* Upgrade / downgrade confirmation */}
+      <AlertDialog
+        open={!!pendingPlan}
+        onOpenChange={(open) => {
+          if (!open && !changePlanMutation.isPending) setPendingPlan(null);
+        }}
+      >
+        <AlertDialogContent className="border-border bg-card">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="text-foreground">
+              {pendingPlan === "free" ? "Downgrade to Free?" : "Confirm upgrade"}
+            </AlertDialogTitle>
+            <AlertDialogDescription className="text-muted-foreground">
+              {pendingPlan === "free" ? (
+                <>
+                  You&apos;ll be moved to the Free plan — 1 workspace, 1 project,
+                  1 feature per project and 2 PR reviews. Anything above those
+                  limits becomes read-only until you upgrade again.
+                </>
+              ) : (
+                <>
+                  You&apos;re about to switch to{" "}
+                  <span className="font-semibold text-foreground">
+                    {pendingPlan ? PLAN_COPY[pendingPlan].blurb : ""}
+                  </span>
+                  . Your limits update immediately and the PR review counter resets.
+                  <span className="mt-2 block text-xs">
+                    Demo mode — no card is charged.
+                  </span>
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter className="gap-2">
+            <AlertDialogCancel
+              disabled={changePlanMutation.isPending}
+              className="border-border cursor-pointer"
+            >
+              Cancel
+            </AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                // Keep the dialog open while the mutation runs so the spinner shows.
+                e.preventDefault();
+                confirmUpgrade();
+              }}
+              disabled={changePlanMutation.isPending}
+              className="cursor-pointer"
+            >
+              {changePlanMutation.isPending ? "Applying..." : "Confirm"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
     </div>
   );

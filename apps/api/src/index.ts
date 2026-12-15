@@ -81,17 +81,25 @@ function getRateLimitKey(req: express.Request): string {
   return "anonymous";
 }
 
+// tRPC is batched: one dashboard page view fires a dozen queries. A tight cap
+// on authenticated traffic locks out a normal browsing session, and the UI
+// mistakes the 429 for a missing workspace. Keep signed-in users generous and
+// keep anonymous callers tight.
+function isAuthenticatedRequest(req: express.Request): boolean {
+  return getRateLimitKey(req) !== "anonymous";
+}
+
 // Set up rate limiting middleware to protect endpoints
 const limiter = rateLimit({
-  windowMs: 15 * 60 * 1000, 
-  limit: 100, 
+  windowMs: 15 * 60 * 1000,
+  limit: (req) => (isAuthenticatedRequest(req) ? 2000 : 100),
   standardHeaders: "draft-8",
   legacyHeaders: false,
   keyGenerator: (req) => getRateLimitKey(req),
   skip: (req) => req.path === "/health",
   message: {
-    error: "Too many requests, please try again after 15 minutes."
-  }
+    error: "Too many requests, please try again after 15 minutes.",
+  },
 });
 app.use(limiter);
 

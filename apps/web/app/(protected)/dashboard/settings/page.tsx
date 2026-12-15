@@ -78,15 +78,19 @@ export default function SettingsPage() {
 
   const { plan = "free", status = "inactive", usage, limits } = billing || {};
 
-  const renderLimit = (val: number | undefined) => {
-    if (val === undefined || val === null) return "0";
-    return val === Infinity ? "∞" : val.toString();
+  // Infinity serializes to null over JSON/tRPC (HTTP and Vercel rewrite), so a
+  // missing limit means unlimited - never render it as 0. Only show finite limits.
+  const isUnlimited = (val: number | null | undefined) =>
+    val === Infinity || val === null || val === undefined;
+
+  const renderLimit = (val: number | null | undefined) => {
+    return isUnlimited(val) ? "Unlimited" : String(val);
   };
 
-  const getPercentage = (used: number, max: number) => {
-    if (max === Infinity) return 0;
+  const getPercentage = (used: number, max: number | null | undefined) => {
+    if (isUnlimited(max)) return 0;
     if (max === 0) return 100;
-    return Math.min(Math.round((used / max) * 100), 100);
+    return Math.min(Math.round((used / (max as number)) * 100), 100);
   };
 
   return (
@@ -253,7 +257,7 @@ export default function SettingsPage() {
                 {usage?.workspaces} / {renderLimit(limits?.workspaces)}
               </span>
             </div>
-            {limits?.workspaces !== Infinity && (
+            {!isUnlimited(limits?.workspaces) && (
               <div className="h-2 w-full bg-accent rounded-full overflow-hidden">
                 <div
                   className="h-full bg-primary rounded-full transition-all duration-300"
@@ -271,7 +275,7 @@ export default function SettingsPage() {
                 {usage?.projects} / {renderLimit(limits?.projects)}
               </span>
             </div>
-            {limits?.projects !== Infinity && (
+            {!isUnlimited(limits?.projects) && (
               <div className="h-2 w-full bg-accent rounded-full overflow-hidden">
                 <div
                   className="h-full bg-primary rounded-full transition-all duration-300"
@@ -289,7 +293,7 @@ export default function SettingsPage() {
                 {usage?.features} / {renderLimit(limits?.features)}
               </span>
             </div>
-            {limits?.features !== Infinity && (
+            {!isUnlimited(limits?.features) && (
               <div className="h-2 w-full bg-accent rounded-full overflow-hidden">
                 <div
                   className="h-full bg-primary rounded-full transition-all duration-300"
@@ -307,7 +311,7 @@ export default function SettingsPage() {
                 {usage?.prReviews} / {renderLimit(limits?.prReviews)}
               </span>
             </div>
-            {limits?.prReviews !== Infinity && (
+            {!isUnlimited(limits?.prReviews) && (
               <div className="h-2 w-full bg-accent rounded-full overflow-hidden">
                 <div
                   className="h-full bg-primary rounded-full transition-all duration-300"
